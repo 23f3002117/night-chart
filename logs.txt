@@ -1,0 +1,2 @@
+2026-12-20 11:35:39 [actions] polling /night-chart-status every 30s for 21000s
+2026-12-20 11:35:39 EVENT [info] started: Watcher started on actions: checking every 30s

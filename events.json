@@ -1,1 +1,10 @@
-[]
+[
+ {
+  "id": "1797766539023-actions",
+  "t": "2026-12-20T11:35:39Z",
+  "host": "actions",
+  "level": "info",
+  "kind": "started",
+  "text": "Watcher started on actions: checking every 30s"
+ }
+]
