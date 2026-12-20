@@ -1,0 +1,71 @@
+name: watch-ga6-chart
+on:
+  schedule:
+    # every 4 hours; each job polls ~5h50m, so a run is always active or pending
+    - cron: "0 */4 * * *"
+  workflow_dispatch:
+    inputs:
+      poll_seconds:
+        description: "Override poll duration (seconds) for a test run"
+        required: false
+        default: ""
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: ga6-watch
+  cancel-in-progress: false
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Queue the next watcher run
+        if: ${{ github.event.inputs.poll_seconds == '' || github.event.inputs.poll_seconds == null }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HAS_QUERY: ${{ secrets.GA6_QUERY != '' }}
+        run: |
+          if [ "$HAS_QUERY" != "true" ]; then
+            echo "GA6_QUERY secret is not set yet; not queuing successor."
+            exit 0
+          fi
+          SCORE=$(curl -fsS --max-time 10 "https://raw.githubusercontent.com/${{ github.repository }}/main/status.json?x=$(date +%s)" 2>/dev/null | python3 -c "import json,sys; print(json.load(sys.stdin).get('score',0))" 2>/dev/null || echo 0)
+          if [ "${SCORE:-0}" -ge 1 ] 2>/dev/null; then
+            echo "Full mark already recorded (score=$SCORE); not queuing successor."
+            exit 0
+          fi
+          if [ "$(date -u +%s)" -lt "$(date -u -d '2026-12-20T18:30:00Z' +%s)" ]; then
+            gh workflow run watch.yml --repo "${{ github.repository }}" || echo "could not queue successor"
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify GA6_QUERY secret is configured
+        env:
+          HAS_QUERY: ${{ secrets.GA6_QUERY != '' }}
+        run: |
+          if [ "$HAS_QUERY" != "true" ]; then
+            echo "::error::Missing repository secret GA6_QUERY. Add it under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          echo "GA6_QUERY secret is present (value hidden)."
+      - name: Install free browser and local OCR
+        run: |
+          python -m pip install -q playwright pillow
+          python -m playwright install --with-deps chromium
+          sudo apt-get install -y -qq tesseract-ocr >/dev/null
+      - name: Poll GA6 every 30s and solve chart when it opens
+        env:
+          GA6_QUERY: ${{ secrets.GA6_QUERY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          POLL_SECONDS: ${{ github.event.inputs.poll_seconds || '21000' }}
+          CHECK_SECONDS: "30"
+          EXPECTED_DATES: "12"
+          SKIP_INSTALL: "1"
+          STANDBY: "0"
+          ZERO_COST_MODE: "1"
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python dump_chart.py
